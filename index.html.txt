@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="th" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>RideSync TH - แอปออกทริปกับเพื่อน</title>
+
+    <!-- iOS PWA Meta Tags -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="RideSync TH">
+    <meta name="theme-color" content="#07090e">
+    <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='40' fill='%230ea5e9'/%3E%3Ccircle cx='90' cy='90' r='55' fill='none' stroke='white' stroke-width='10'/%3E%3Cpath d='M90 50 L110 110 L90 98 L70 110 Z' fill='white'/%3E%3C/svg%3E">
+
+    <!-- Inline Web App Manifest -->
+    <link rel="manifest" href='data:application/manifest+json,{"name":"RideSync TH","short_name":"RideSync","start_url":".","display":"standalone","background_color":"#07090e","theme_color":"#0ea5e9","orientation":"any","icons":[{"src":"data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 192 192%27%3E%3Crect width=%27192%27 height=%27192%27 rx=%2742%27 fill=%27%230ea5e9%27/%3E%3Cpath d=%27M96 48 L124 128 L96 110 L68 128 Z%27 fill=%27white%27/%3E%3C/svg%3E","sizes":"192x192","type":"image/svg+xml"}]}'>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Noto Sans Thai"', 'Inter', 'sans-serif'],
+                        mono: ['"JetBrains Mono"', 'monospace'],
+                    },
+                    colors: {
+                        dark: {
+                            950: '#07090e',
+                            900: '#0f141e',
+                            800: '#182030',
+                            700: '#243046',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=JetBrains+Mono:wght@600;700;800&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+    <!-- Leaflet CSS & JS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+    <!-- Phosphor Icons -->
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+
+    <style>
+        html, body {
+            margin: 0;
+            padding: 0;
+            height: 100%;
+            width: 100%;
+            overflow: hidden;
+            background-color: #07090e;
+            color: #f8fafc;
+            -webkit-tap-highlight-color: transparent;
+        }
+        #map {
+            height: 100%;
+            width: 100%;
+            z-index: 1;
+            background-color: #0b0e14;
+        }
+        .safe-top { padding-top: max(12px, env(safe-area-inset-top)); }
+        .safe-bottom { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+        .glass-panel {
+            background: rgba(15, 20, 30, 0.90);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        .leaflet-popup-content-wrapper {
+            background: rgba(15, 20, 30, 0.95);
+            color: #f8fafc;
+            border: 1px solid #243046;
+            border-radius: 12px;
+        }
+        .leaflet-popup-tip { background: rgba(15, 20, 30, 0.95); }
+        @keyframes pulse-ring {
+            0% { transform: scale(0.8); opacity: 0.85; }
+            100% { transform: scale(2.1); opacity: 0; }
+        }
+        .rider-pulse { animation: pulse-ring 1.8s cubic-bezier(0.215, 0.61, 0.355, 1) infinite; }
+        @keyframes slideDown {
+            from { transform: translate(-50%, -120%); opacity: 0; }
+            to { transform: translate(-50%, 0); opacity: 1; }
+        }
+        .alert-banner-enter { animation: slideDown 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+        ::-webkit-scrollbar { width: 4px; height: 4px; }
+        ::-webkit-scrollbar-thumb { background: #243046; border-radius: 4px; }
+    </style>
+</head>
+<body class="font-sans antialiased select-none">
+
+    <!-- Container หลัก -->
+    <div class="relative w-full h-full flex flex-col md:flex-row overflow-hidden">
+
+        <!-- แผนที่ Leaflet -->
+        <div id="map" class="flex-1 w-full h-full"></div>
+
+        <!-- 1. แบนเนอร์แจ้งเตือนด่วน (Quick Alert Banner) -->
+        <div id="alert-banner" class="hidden fixed top-24 left-1/2 -translate-x-1/2 z-[1050] w-[92%] max-w-md">
+            <div id="alert-card" class="glass-panel rounded-2xl p-3.5 shadow-2xl border-l-4 border-amber-500 flex items-center gap-3 alert-banner-enter">
+                <div id="alert-icon-box" class="w-11 h-11 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center shrink-0 text-2xl">
+                    <i class="ph-fill ph-warning"></i>
+                </div>
+                <div class="flex-1 min-w-0">
+                    <div class="flex items-center justify-between gap-2">
+                        <span id="alert-sender" class="font-bold text-white text-sm truncate">เจ</span>
+                        <span id="alert-time" class="text-[10px] text-slate-400 font-mono">เมื่อสักครู่</span>
+                    </div>
+                    <p id="alert-message" class="text-amber-300 font-bold text-base leading-tight mt-0.5">ขอจอดพักหน่อย!</p>
+                </div>
+                <button onclick="dismissAlert()" class="p-2 text-slate-400 hover:text-white rounded-lg">
+                    <i class="ph-bold ph-x text-lg"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- 2. Top Bar -->
+        <header class="fixed top-0 left-0 right-0 md:right-auto md:w-[370px] z-[900] px-3 safe-top pointer-events-none">
+            <div class="glass-panel rounded-2xl p-2.5 px-3 shadow-xl flex items-center justify-between gap-2 pointer-events-auto">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-500 to-blue-600 flex items-center justify-center shadow-lg shrink-0">
+                        <i class="ph-bold ph-motorcycle text-xl text-white"></i>
+                    </div>
+                    <div class="min-w-0">
+                        <h1 id="trip-title-display" class="font-bold text-sm text-white truncate">ทริปสัตหีบ - พัทยา</h1>
+                        <div class="flex items-center gap-1.5 text-[11px] text-slate-400">
+                            <span id="conn-dot" class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                            <span>ห้อง: <strong id="trip-code-display" class="text-sky-400 font-mono">SAT-889</strong></span>
+                            <button onclick="copyTripCode()" class="hover:text-white ml-0.5 p-0.5" title="คัดลอกรหัสห้อง">
+                                <i class="ph-bold ph-copy"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <button onclick="openIOSModal()" class="p-2 rounded-xl bg-dark-800 hover:bg-dark-700 text-sky-400 border border-sky-500/30 transition active:scale-95" title="ติดตั้งลง iPhone">
+                        <i class="ph-bold ph-export text-lg"></i>
+                    </button>
+                    <button onclick="openLobbyModal()" class="p-2 rounded-xl bg-dark-800 hover:bg-dark-700 text-slate-200 border border-white/10 transition active:scale-95" title="ตั้งค่าห้องทริป / เพิ่มจุดแวะ">
+                        <i class="ph-bold ph-sliders-horizontal text-lg"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- สวิตช์สลับโหมด Demo / GPS จริง -->
+            <div class="mt-2 glass-panel rounded-2xl p-1.5 flex items-center justify-between gap-2 shadow-lg pointer-events-auto">
+                <div class="flex items-center bg-dark-950/80 p-1 rounded-xl w-full border border-white/5">
+                    <button id="btn-mode-demo" onclick="setTrackingMode('demo')" class="flex-1 py-1.5 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition bg-sky-500 text-white shadow">
+                        <i class="ph-bold ph-play-circle text-sm"></i>
+                        <span>จำลอง (Demo)</span>
+                    </button>
+                    <button id="btn-mode-gps" onclick="setTrackingMode('gps')" class="flex-1 py-1.5 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition text-slate-400 hover:text-white">
+                        <i class="ph-bold ph-crosshair text-sm"></i>
+                        <span>GPS จริง</span>
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- 3. ปุ่มควบคุมแผนที่ลอยตัว -->
+        <div class="fixed right-3 top-32 md:top-4 z-[900] flex flex-col gap-2">
+            <button id="btn-follow" onclick="toggleFollowMe()" class="w-11 h-11 rounded-2xl glass-panel flex items-center justify-center text-sky-400 border border-sky-500/60 bg-sky-500/15 shadow-xl transition active:scale-95" title="ติดตามตำแหน่งฉัน">
+                <i class="ph-bold ph-navigation-arrow text-xl"></i>
+            </button>
+            <button onclick="fitAllRiders()" class="w-11 h-11 rounded-2xl glass-panel flex items-center justify-center text-slate-200 hover:text-white shadow-xl transition active:scale-95" title="ดูเพื่อนทุกคน">
+                <i class="ph-bold ph-users-three text-xl"></i>
+            </button>
+            <button onclick="fitRoute()" class="w-11 h-11 rounded-2xl glass-panel flex items-center justify-center text-slate-200 hover:text-white shadow-xl transition active:scale-95" title="ดูเส้นทางทั้งหมด">
+                <i class="ph-bold ph-map-trifold text-xl"></i>
+            </button>
+            <button onclick="openAddWaypointModal()" class="w-11 h-11 rounded-2xl glass-panel flex items-center justify-center text-amber-400 border border-amber-500/30 shadow-xl transition active:scale-95" title="ปักหมุดจุดนัดพบ">
+                <i class="ph-bold ph-map-pin-plus text-xl"></i>
+            </button>
+        </div>
+
+        <!-- 4. มาตรวัดความเร็วขนาดใหญ่ (Speedometer HUD) -->
+        <div class="fixed left-3 bottom-[216px] md:bottom-4 z-[850] pointer-events-none">
+            <div class="glass-panel rounded-3xl p-3 px-4 shadow-2xl border border-white/10 flex items-end gap-2.5 min-w-[138px]">
+                <div>
+                    <div class="flex items-center gap-1.5 text-[10px] font-bold tracking-wider text-sky-400 uppercase mb-0.5">
+                        <span id="gps-status-dot" class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+                        <span id="hud-mode-label">DEMO HUD</span>
+                    </div>
+                    <div class="flex items-baseline gap-1">
+                        <span id="hud-speed" class="font-mono text-4xl md:text-5xl font-extrabold text-white leading-none tracking-tight">0</span>
+                        <span class="text-xs font-bold text-slate-400">km/h</span>
+                    </div>
+                </div>
+                <div class="flex flex-col items-end justify-between h-full pl-2 border-l border-white/10 text-[10px] font-mono text-slate-400">
+                    <span id="hud-heading" class="text-slate-200 font-bold">NE</span>
+                    <span id="hud-trip-dist">0.0 km</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- 5. แผงควบคุม & รายชื่อเพื่อน (Bottom Sheet / Side Panel) -->
+        <aside id="riders-panel" class="fixed md:relative bottom-0 left-0 right-0 md:w-[370px] lg:w-[400px] z-[920] flex flex-col glass-panel md:border-l border-t md:border-t-0 border-white/10 rounded-t-3xl md:rounded-none shadow-2xl transition-all duration-300 h-[204px] md:h-full safe-bottom">
+            <!-- Handle สำหรับย่อ/ขยายบนมือถือ -->
+            <button onclick="toggleBottomSheet()" class="md:hidden w-full py-2 flex flex-col items-center justify-center shrink-0">
+                <div class="w-12 h-1.5 rounded-full bg-slate-600/80"></div>
+            </button>
+
+            <!-- ปุ่มแจ้งเตือนด่วน -->
+            <div class="px-3.5 pb-2.5 md:pt-3.5 shrink-0 border-b border-white/5">
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                        <i class="ph-bold ph-broadcast text-amber-400"></i>
+                        แจ้งเตือนด่วนทั้งห้อง
+                    </span>
+                    <button id="btn-sim-play" onclick="toggleDemoPlay()" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-sky-500/20 text-sky-400 border border-sky-500/30 flex items-center gap-1">
+                        <i id="sim-play-icon" class="ph-fill ph-pause"></i>
+                        <span id="sim-play-text">กำลังจำลอง</span>
+                    </button>
+                </div>
+                <div class="grid grid-cols-4 gap-2">
+                    <button onclick="sendQuickAlert('จอดพัก', 'ขอจอดพักหน่อย', 'coffee', 'amber')" class="flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 transition active:scale-95">
+                        <i class="ph-bold ph-coffee text-lg"></i>
+                        <span class="text-[11px] font-bold">จอดพัก</span>
+                    </button>
+                    <button onclick="sendQuickAlert('เติมน้ำมัน', 'แวะปั๊มเติมน้ำมันด่วน', 'gas-pump', 'emerald')" class="flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 transition active:scale-95">
+                        <i class="ph-bold ph-gas-pump text-lg"></i>
+                        <span class="text-[11px] font-bold">เติมน้ำมัน</span>
+                    </button>
+                    <button onclick="sendQuickAlert('รอด้วย', 'หลุดขบวน รอด้วยครับ!', 'hand-waving', 'sky')" class="flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 transition active:scale-95">
+                        <i class="ph-bold ph-hand-waving text-lg"></i>
+                        <span class="text-[11px] font-bold">รอด้วย</span>
+                    </button>
+                    <button onclick="sendQuickAlert('รถเสีย', 'รถมีปัญหา! ช่วยด้วย', 'warning', 'rose')" class="flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 transition active:scale-95">
+                        <i class="ph-bold ph-warning text-lg"></i>
+                        <span class="text-[11px] font-bold">รถเสีย</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- หัวข้อรายชื่อเพื่อน -->
+            <div class="px-3.5 py-2 flex items-center justify-between shrink-0 bg-dark-900/40">
+                <div class="flex items-center gap-2">
+                    <span class="text-xs font-bold text-white">สมาชิกในทริป</span>
+                    <span id="rider-count-badge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-dark-700 text-slate-300">4 คน</span>
+                </div>
+                <span class="text-[10px] text-slate-400">แตะชื่อเพื่อดูตำแหน่ง</span>
+            </div>
+
+            <!-- รายการเพื่อน -->
+            <div id="riders-list" class="flex-1 overflow-y-auto px-3 pb-3 space-y-2"></div>
+        </aside>
+    </div>
+
+    <!-- 6. Modal สร้าง/เข้าร่วมห้องทริป & ตั้งค่าโปรไฟล์ -->
+    <div id="lobby-modal" class="hidden fixed inset-0 z-[1100] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="glass-panel rounded-3xl w-full max-w-md overflow-hidden shadow-2xl border border-white/10">
+            <div class="p-4 px-5 border-b border-white/10 flex items-center justify-between">
+                <h2 class="font-bold text-base text-white flex items-center gap-2">
+                    <i class="ph-bold ph-users-three text-sky-400"></i>
+                    ห้องทริป & โปรไฟล์ของคุณ
+                </h2>
+                <button onclick="closeLobbyModal()" class="p-1.5 rounded-xl text-slate-400 hover:text-white">
+                    <i class="ph-bold ph-x text-lg"></i>
+                </button>
+            </div>
+            <div class="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 mb-1.5">ชื่อเล่นของคุณ</label>
+                    <input id="input-my-name" type="text" value="ต้น" class="w-full bg-dark-950 border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-500">
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-400 mb-1.5">ประเภทรถ</label>
+                        <select id="input-my-vehicle" class="w-full bg-dark-950 border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-sky-500">
+                            <option value="Giorno+">🛵 Giorno+</option>
+                            <option value="มอเตอร์ไซค์">🏍️ มอเตอร์ไซค์</option>
+                            <option value="รถยนต์">🚗 รถยนต์</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-400 mb-1.5">สีหมุดบนแผนที่</label>
+                        <div class="flex items-center gap-2 h-[42px]">
+                            <button type="button" onclick="selectColor('#0ea5e9')" class="w-7 h-7 rounded-full bg-sky-500 ring-2 ring-white color-dot" data-color="#0ea5e9"></button>
+                            <button type="button" onclick="selectColor('#10b981')" class="w-7 h-7 rounded-full bg-emerald-500 color-dot" data-color="#10b981"></button>
+                            <button type="button" onclick="selectColor('#f59e0b')" class="w-7 h-7 rounded-full bg-amber-500 color-dot" data-color="#f59e0b"></button>
+                            <button type="button" onclick="selectColor('#a855f7')" class="w-7 h-7 rounded-full bg-purple-500 color-dot" data-color="#a855f7"></button>
+                            <button type="button" onclick="selectColor('#f43f5e')" class="w-7 h-7 rounded-full bg-rose-500 color-dot" data-color="#f43f5e"></button>
+                        </div>
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 mb-1.5">รหัสห้องทริป (ส่งให้เพื่อนใน LINE)</label>
+                    <div class="flex gap-2">
+                        <input id="input-trip-code" type="text" value="SAT-889" maxlength="8" class="flex-1 bg-dark-950 border border-white/10 rounded-xl px-3.5 py-2.5 text-sm font-mono uppercase text-sky-400 font-bold focus:outline-none focus:border-sky-500">
+                        <button onclick="generateTripCode()" class="px-3.5 rounded-xl bg-dark-800 hover:bg-dark-700 border border-white/10 text-xs font-bold text-slate-200">
+                            สุ่มใหม่
+                        </button>
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 mb-1.5">เลือกเส้นทางหลัก</label>
+                    <select id="input-route-select" onchange="switchRoute(this.value)" class="w-full bg-dark-950 border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-sky-500">
+                        <option value="sattahip-pattaya">สัตหีบ - พัทยา (หาดจอมเทียน)</option>
+                        <option value="sattahip-bangsaen">สัตหีบ - บางแสน (สุขุมวิท)</option>
+                    </select>
+                </div>
+                <button onclick="saveProfileAndRoom()" class="w-full py-3 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 text-white font-bold text-sm shadow-lg active:scale-95 transition">
+                    บันทึก & เข้าสู่ห้องทริป
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 7. Modal เพิ่มจุดนัดพบ / จุดแวะพัก -->
+    <div id="wp-modal" class="hidden fixed inset-0 z-[1100] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="glass-panel rounded-3xl w-full max-w-sm overflow-hidden shadow-2xl border border-white/10">
+            <div class="p-4 px-5 border-b border-white/10 flex items-center justify-between">
+                <h2 class="font-bold text-base text-white flex items-center gap-2">
+                    <i class="ph-bold ph-map-pin-plus text-amber-400"></i>
+                    เพิ่มจุดนัดพบ / จุดแวะพัก
+                </h2>
+                <button onclick="closeAddWaypointModal()" class="p-1.5 rounded-xl text-slate-400 hover:text-white">
+                    <i class="ph-bold ph-x text-lg"></i>
+                </button>
+            </div>
+            <div class="p-5 space-y-3">
+                <input id="input-wp-name" type="text" placeholder="เช่น ปั๊ม ปตท. / คาเฟ่บางเสร่" class="w-full bg-dark-950 border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-500">
+                <select id="input-wp-type" class="w-full bg-dark-950 border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white">
+                    <option value="cafe">☕ คาเฟ่ / จุดพัก</option>
+                    <option value="gas">⛽ ปั๊มน้ำมัน</option>
+                    <option value="view">📸 จุดชมวิว</option>
+                </select>
+                <p class="text-[11px] text-slate-400">หมุดจะถูกปักไว้ตรงกลางหน้าจอแผนที่ปัจจุบันและแชร์ให้เพื่อนทุกคนในห้องเห็นตรงกัน</p>
+                <button onclick="confirmAddWaypoint()" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-dark-950 font-bold text-sm transition active:scale-95">
+                    ปักหมุดจุดแวะพัก
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 8. Modal สอนติดตั้งบน iPhone (iOS PWA Guide) -->
+    <div id="ios-modal" class="hidden fixed inset-0 z-[1150] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="glass-panel rounded-3xl w-full max-w-sm overflow-hidden shadow-2xl border border-white/10 p-5 space-y-4">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-10 h-10 rounded-2xl bg-sky-500/20 text-sky-400 flex items-center justify-center text-2xl">
+                        <i class="ph-fill ph-device-mobile"></i>
+                    </div>
+                    <div>
+                        <h2 class="font-bold text-base text-white">ติดตั้งบน iPhone</h2>
+                        <p class="text-[11px] text-slate-400">ใช้งานเต็มจอเหมือนแอปจริง</p>
+                    </div>
+                </div>
+                <button onclick="closeIOSModal()" class="p-1.5 rounded-xl text-slate-400 hover:text-white">
+                    <i class="ph-bold ph-x text-lg"></i>
+                </button>
+            </div>
+            <ol class="space-y-3 text-sm text-slate-200">
+                <li class="flex items-start gap-3">
+                    <span class="w-6 h-6 rounded-full bg-sky-500 text-white font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">1</span>
+                    <span>เปิดหน้านี้ด้วยเบราว์เซอร์ <strong>Safari</strong> บน iPhone</span>
+                </li>
+                <li class="flex items-start gap-3">
+                    <span class="w-6 h-6 rounded-full bg-sky-500 text-white font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">2</span>
+                    <span>แตะปุ่ม <strong>แชร์ (Share)</strong> <i class="ph-bold ph-export text-sky-400"></i> ด้านล่างหน้าจอ</span>
+                </li>
+                <li class="flex items-start gap-3">
+                    <span class="w-6 h-6 rounded-full bg-sky-500 text-white font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">3</span>
+                    <span>เลื่อนลงแล้วเลือก <strong>“เพิ่มไปยังหน้าจอโฮม” (Add to Home Screen)</strong></span>
+                </li>
+            </ol>
+            <button onclick="closeIOSModal()" class="w-full py-2.5 rounded-xl bg-sky-500 text-white font-bold text-sm">
+                เข้าใจแล้ว
+            </button>
+        </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="hidden fixed bottom-56 md:bottom-6 left-1/2 -translate-x-1/2 z-[1200] bg-slate-800 text-white text-xs font-semibold px-4 py-2.5 rounded-full shadow-xl border border-white/10"></div>
+
+    <!-- Firebase Realtime Module + Main App Logic -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, onSnapshot, collection, addDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // ตัวแปร Firebase (ถ้ามีสภาพแวดล้อมจริงจะเชื่อมต่ออัตโนมัติ)
+        let db = null, auth = null, currentUser = null;
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'ridesync-th-default';
+
+        async function initFirebase() {
+            if (typeof __firebase_config === 'undefined') return;
+            try {
+                const firebaseConfig = JSON.parse(__firebase_config);
+                const app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+                currentUser = auth.currentUser;
+                subscribeToRoom(currentTripCode);
+            } catch (e) {
+                console.warn("Firebase offline fallback:", e);
+            }
+        }
+
+        // เส้นทางเริ่มต้น
+        const routesData = {
+            'sattahip-pattaya': {
+                name: 'ทริปสัตหีบ - พัทยา',
+                coords: [
+                    [12.6650, 100.9005], [12.6812, 100.8960], [12.7010, 100.8925],
+                    [12.7255, 100.9012], [12.7488, 100.9030], [12.7715, 100.9018],
+                    [12.7960, 100.8985], [12.8255, 100.8920], [12.8490, 100.8840],
+                    [12.8740, 100.8780], [12.8980, 100.8725], [12.9236, 100.8825]
+                ],
+                waypoints: [
+                    { name: "จุดนัดพบ ปตท. สัตหีบ", lat: 12.6650, lng: 100.9005, type: "start" },
+                    { name: "คาเฟ่บางเสร่", lat: 12.7255, lng: 100.9012, type: "cafe" },
+                    { name: "ปั๊มน้ำมันนาจอมเทียน", lat: 12.8255, lng: 100.8920, type: "gas" },
+                    { name: "จุดชมวิวพัทยาใต้", lat: 12.9236, lng: 100.8825, type: "end" }
+                ]
+            },
+            'sattahip-bangsaen': {
+                name: 'ทริปสัตหีบ - บางแสน',
+                coords: [
+                    [12.6650, 100.9005], [12.7255, 100.9012], [12.8255, 100.8920],
+                    [12.9236, 100.8825], [13.0950, 100.9280], [13.1750, 100.9310],
+                    [13.2850, 100.9160]
+                ],
+                waypoints: [
+                    { name: "จุดนัดพบ ปตท. สัตหีบ", lat: 12.6650, lng: 100.9005, type: "start" },
+                    { name: "จุดพักศรีราชา", lat: 13.1750, lng: 100.9310, type: "cafe" },
+                    { name: "หาดบางแสน (จุดหมาย)", lat: 13.2850, lng: 100.9160, type: "end" }
+                ]
+            }
+        };
+
+        let currentRouteKey = 'sattahip-pattaya';
+        let currentTripCode = 'SAT-889';
+        let myColor = '#0ea5e9';
+        let myVehicle = 'Giorno+';
+        let map, routePolyline, routeGlow, wpMarkers = [];
+        let trackingMode = 'demo';
+        let isDemoPlaying = true;
+        let followMe = true;
+        let isExpanded = false;
+        let gpsWatchId = null;
+        let alertTimeout = null;
+        let tripDistanceKm = 8.4;
+
+        const riders = [
+            { id: 'me', name: 'ต้น', initials: 'ต', vehicle: 'Giorno+', color: '#0ea5e9', progress: 0.28, speed: 78, baseSpeed: 76, battery: 90, status: 'กำลังเดินทาง', lat: 12.7255, lng: 100.9012, marker: null },
+            { id: 'r2', name: 'เจ', initials: 'จ', vehicle: 'มอเตอร์ไซค์', color: '#10b981', progress: 0.34, speed: 82, baseSpeed: 80, battery: 75, status: 'กำลังเดินทาง', lat: 12.7350, lng: 100.9020, marker: null },
+            { id: 'r3', name: 'บอส', initials: 'บ', vehicle: 'Giorno+', color: '#f59e0b', progress: 0.22, speed: 71, baseSpeed: 72, battery: 64, status: 'กำลังเดินทาง', lat: 12.7100, lng: 100.8950, marker: null },
+            { id: 'r4', name: 'มายด์', initials: 'ม', vehicle: 'รถยนต์', color: '#a855f7', progress: 0.14, speed: 46, baseSpeed: 65, battery: 42, status: 'หลุดขบวน', lat: 12.6900, lng: 100.8940, marker: null }
+        ];
+
+        function initMap() {
+            map = L.map('map', { zoomControl: false }).setView([12.75, 100.90], 12);
+            L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+                attribution: '&copy; OpenStreetMap &copy; CARTO',
+                maxZoom: 19
+            }).addTo(map);
+
+            drawRoute(currentRouteKey);
+
+            riders.forEach(r => {
+                r.marker = L.marker([r.lat, r.lng], { icon: createRiderIcon(r), zIndexOffset: r.id === 'me' ? 1000 : 500 })
+                    .addTo(map)
+                    .on('click', () => window.focusRider(r.id));
+            });
+
+            map.on('dragstart', () => {
+                if (followMe) { followMe = false; updateFollowButton(); }
+            });
+
+            renderRidersList();
+            window.fitRoute();
+        }
+
+        function drawRoute(key) {
+            const data = routesData[key];
+            if (routeGlow) map.removeLayer(routeGlow);
+            if (routePolyline) map.removeLayer(routePolyline);
+            wpMarkers.forEach(m => map.removeLayer(m));
+            wpMarkers = [];
+
+            routeGlow = L.polyline(data.coords, { color: '#0284c7', weight: 10, opacity: 0.25 }).addTo(map);
+            routePolyline = L.polyline(data.coords, { color: '#38bdf8', weight: 4, opacity: 0.9, dashArray: '8, 6' }).addTo(map);
+            data.waypoints.forEach(wp => addWaypointMarker(wp));
+            document.getElementById('trip-title-display').textContent = data.name;
+        }
+
+        function addWaypointMarker(wp) {
+            const colors = { start: '#10b981', end: '#f43f5e', cafe: '#f59e0b', gas: '#22c55e', view: '#a855f7' };
+            const icons = { start: 'ph-flag', end: 'ph-flag-checkered', cafe: 'ph-coffee', gas: 'ph-gas-pump', view: 'ph-camera' };
+            const color = colors[wp.type] || '#38bdf8';
+            const icon = L.divIcon({
+                className: 'wp-marker',
+                html: `<div class="w-7 h-7 -ml-3.5 -mt-3.5 rounded-xl bg-dark-900 border-2 flex items-center justify-center shadow-lg" style="border-color:${color};color:${color}"><i class="ph-bold ${icons[wp.type] || 'ph-map-pin'} text-sm"></i></div>`,
+                iconSize: [0, 0]
+            });
+            const m = L.marker([wp.lat, wp.lng], { icon }).addTo(map).bindPopup(`<div class="text-xs font-bold">${wp.name}</div>`);
+            wpMarkers.push(m);
+        }
+
+        function createRiderIcon(rider) {
+            const isMe = rider.id === 'me';
+            return L.divIcon({
+                className: 'custom-rider-marker',
+                html: `
+                    <div class="relative flex flex-col items-center -translate-x-1/2 -translate-y-1/2 cursor-pointer">
+                        <div class="mb-1 px-2 py-0.5 rounded-full bg-dark-950/90 border text-[10px] font-mono font-bold text-white shadow-lg whitespace-nowrap flex items-center gap-1" style="border-color:${rider.color}">
+                            <span>${rider.name}</span>
+                            <span class="px-1 rounded bg-white/10" style="color:${rider.color}">${Math.round(rider.speed)}</span>
+                        </div>
+                        <div class="relative flex items-center justify-center">
+                            ${isMe ? `<div class="absolute w-9 h-9 rounded-full rider-pulse" style="background-color:${rider.color}"></div>` : ''}
+                            <div class="w-8 h-8 rounded-full border-2 border-white shadow-xl flex items-center justify-center text-white font-bold text-xs relative z-10" style="background-color:${rider.color}">${rider.initials}</div>
+                        </div>
+                    </div>`,
+                iconSize: [0, 0]
+            });
+        }
+
+        function getPointOnRoute(t) {
+            const coords = routesData[currentRouteKey].coords;
+            const totalSegs = coords.length - 1;
+            const scaled = Math.max(0, Math.min(1, t)) * totalSegs;
+            const idx = Math.min(Math.floor(scaled), totalSegs - 1);
+            const frac = scaled - idx;
+            return {
+                lat: coords[idx][0] + (coords[idx + 1][0] - coords[idx][0]) * frac,
+                lng: coords[idx][1] + (coords[idx + 1][1] - coords[idx][1]) * frac
+            };
+        }
+
+        function calcDistanceKm(lat1, lon1, lat2, lon2) {
+            const R = 6371;
+            const dLat = (lat2 - lat1) * Math.PI / 180;
+            const dLon = (lon2 - lon1) * Math.PI / 180;
+            const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
+            return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+        }
+
+        function simulationTick() {
+            if (trackingMode !== 'demo' || !isDemoPlaying) return;
+            riders.forEach(r => {
+                r.progress = (r.progress + (r.speed / 80) * 0.0022) % 1;
+                r.speed = Math.max(0, Math.min(130, r.baseSpeed + (Math.random() - 0.5) * 8));
+                r.status = r.speed < 5 ? 'จอดพัก' : (r.id === 'r4' && r.speed < 55 ? 'หลุดขบวน' : 'กำลังเดินทาง');
+                const pos = getPointOnRoute(r.progress);
+                r.lat = pos.lat; r.lng = pos.lng;
+                if (r.marker) { r.marker.setLatLng([r.lat, r.lng]); r.marker.setIcon(createRiderIcon(r)); }
+            });
+            const me = riders[0];
+            tripDistanceKm += me.speed / 3600;
+            updateSpeedHUD(me.speed, tripDistanceKm, 'DEMO HUD');
+            if (followMe) map.panTo([me.lat, me.lng], { animate: true, duration: 0.6 });
+            renderRidersList();
+        }
+
+        function updateSpeedHUD(speed, dist, label) {
+            document.getElementById('hud-speed').textContent = Math.round(speed);
+            document.getElementById('hud-trip-dist').textContent = `${dist.toFixed(1)} km`;
+            document.getElementById('hud-mode-label').textContent = label;
+        }
+
+        function renderRidersList() {
+            const list = document.getElementById('riders-list');
+            const me = riders[0];
+            document.getElementById('rider-count-badge').textContent = `${riders.length} คน`;
+            list.innerHTML = riders.map(r => {
+                const dist = r.id === 'me' ? 0 : calcDistanceKm(me.lat, me.lng, r.lat, r.lng);
+                const distText = r.id === 'me' ? 'ตำแหน่งคุณ' : (dist < 1 ? `${Math.round(dist * 1000)} ม.` : `${dist.toFixed(1)} กม.`);
+                const badge = r.status === 'กำลังเดินทาง' ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20' :
+                              r.status === 'หลุดขบวน' ? 'text-rose-400 bg-rose-500/10 border-rose-500/20' :
+                              'text-amber-400 bg-amber-500/10 border-amber-500/20';
+                return `
+                    <div onclick="focusRider('${r.id}')" class="flex items-center justify-between p-2.5 rounded-2xl bg-dark-800/75 hover:bg-dark-700/80 border border-white/5 cursor-pointer transition active:scale-[0.98]">
+                        <div class="flex items-center gap-3 min-w-0">
+                            <div class="w-10 h-10 rounded-xl flex items-center justify-center font-bold text-white text-sm shrink-0" style="background-color:${r.color}">${r.initials}</div>
+                            <div class="min-w-0">
+                                <div class="flex items-center gap-1.5">
+                                    <span class="font-bold text-sm text-white truncate">${r.name}</span>
+                                    <span class="text-[10px] px-1.5 py-0.5 rounded-md border ${badge} font-semibold shrink-0">${r.status}</span>
+                                </div>
+                                <div class="flex items-center gap-2 text-[11px] text-slate-400 mt-0.5">
+                                    <span>${r.vehicle}</span>
+                                    <span>•</span>
+                                    <span>${distText}</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="text-right shrink-0 pl-2">
+                            <div class="font-mono text-lg font-extrabold text-white leading-none">${Math.round(r.speed)}</div>
+                            <div class="text-[9px] font-bold text-slate-400 uppercase mt-0.5">km/h</div>
+                        </div>
+                    </div>`;
+            }).join('');
+        }
+
+        function updateFollowButton() {
+            const btn = document.getElementById('btn-follow');
+            btn.className = followMe
+                ? "w-11 h-11 rounded-2xl glass-panel flex items-center justify-center text-sky-400 border border-sky-500/60 bg-sky-500/15 shadow-xl transition active:scale-95"
+                : "w-11 h-11 rounded-2xl glass-panel flex items-center justify-center text-slate-300 border border-white/10 shadow-xl transition active:scale-95";
+        }
+
+        function subscribeToRoom(code) {
+            if (!db || !currentUser) return;
+            const alertCol = collection(db, 'artifacts', appId, 'public', 'data', `room_${code}_alerts`);
+            onSnapshot(alertCol, (snap) => {
+                snap.docChanges().forEach(change => {
+                    if (change.type === 'added') {
+                        const d = change.doc.data();
+                        if (Date.now() - d.ts < 10000) showAlertBanner(d.sender, d.message, d.icon, d.color);
+                    }
+                });
+            }, (err) => console.warn(err));
+        }
+
+        function showAlertBanner(sender, message, iconName, color) {
+            const banner = document.getElementById('alert-banner');
+            const iconBox = document.getElementById('alert-icon-box');
+            document.getElementById('alert-sender').textContent = `${sender} • แจ้งเตือนด่วน`;
+            document.getElementById('alert-message').textContent = message;
+            iconBox.innerHTML = `<i class="ph-fill ph-${iconName}"></i>`;
+            const mapColor = { amber: 'bg-amber-500/20 text-amber-400', emerald: 'bg-emerald-500/20 text-emerald-400', sky: 'bg-sky-500/20 text-sky-400', rose: 'bg-rose-500/20 text-rose-400' };
+            iconBox.className = `w-11 h-11 rounded-xl flex items-center justify-center shrink-0 text-2xl ${mapColor[color] || mapColor.amber}`;
+            banner.classList.remove('hidden');
+            if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+            clearTimeout(alertTimeout);
+            alertTimeout = setTimeout(() => banner.classList.add('hidden'), 6000);
+        }
+
+        // Export functions to global window for inline handlers
+        window.setTrackingMode = (mode) => {
+            trackingMode = mode;
+            const demoBtn = document.getElementById('btn-mode-demo');
+            const gpsBtn = document.getElementById('btn-mode-gps');
+            const dot = document.getElementById('gps-status-dot');
+            const simBtn = document.getElementById('btn-sim-play');
+            if (mode === 'demo') {
+                demoBtn.className = "flex-1 py-1.5 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition bg-sky-500 text-white shadow";
+                gpsBtn.className = "flex-1 py-1.5 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition text-slate-400";
+                dot.className = "w-1.5 h-1.5 rounded-full bg-amber-400";
+                simBtn.classList.remove('hidden');
+                if (gpsWatchId !== null) { navigator.geolocation.clearWatch(gpsWatchId); gpsWatchId = null; }
+                window.showToast("สลับเป็นโหมดจำลองการขี่ (Demo Mode)");
+            } else {
+                gpsBtn.className = "flex-1 py-1.5 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition bg-emerald-500 text-white shadow";
+                demoBtn.className = "flex-1 py-1.5 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition text-slate-400";
+                dot.className = "w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse";
+                simBtn.classList.add('hidden');
+                if (!navigator.geolocation) { window.showToast("อุปกรณ์ไม่รองรับ GPS"); window.setTrackingMode('demo'); return; }
+                window.showToast("กำลังเชื่อมต่อ GPS จริง...");
+                gpsWatchId = navigator.geolocation.watchPosition(
+                    (pos) => {
+                        const kmh = pos.coords.speed ? pos.coords.speed * 3.6 : 0;
+                        const me = riders[0];
+                        me.lat = pos.coords.latitude; me.lng = pos.coords.longitude; me.speed = kmh;
+                        me.status = kmh > 3 ? 'กำลังเดินทาง' : 'จอดพัก';
+                        me.marker.setLatLng([me.lat, me.lng]);
+                        me.marker.setIcon(createRiderIcon(me));
+                        updateSpeedHUD(kmh, tripDistanceKm, 'GPS LIVE');
+                        if (followMe) map.flyTo([me.lat, me.lng], 16, { duration: 0.7 });
+                        renderRidersList();
+                        if (db && currentUser) {
+                            setDoc(doc(db, 'artifacts', appId, 'public', 'data', `room_${currentTripCode}_riders`, currentUser.uid), {
+                                name: me.name, vehicle: me.vehicle, color: me.color, lat: me.lat, lng: me.lng, speed: me.speed, ts: Date.now()
+                            }).catch(() => {});
+                        }
+                    },
+                    () => { window.showToast("กรุณาอนุญาตการเข้าถึงตำแหน่ง GPS"); window.setTrackingMode('demo'); },
+                    { enableHighAccuracy: true, maximumAge: 1000 }
+                );
+            }
+        };
+
+        window.focusRider = (id) => {
+            const r = riders.find(x => x.id === id);
+            if (!r) return;
+            followMe = (id === 'me');
+            updateFollowButton();
+            map.flyTo([r.lat, r.lng], 15, { duration: 0.7 });
+        };
+        window.toggleFollowMe = () => {
+            followMe = !followMe; updateFollowButton();
+            if (followMe) map.flyTo([riders[0].lat, riders[0].lng], 15, { duration: 0.6 });
+        };
+        window.fitAllRiders = () => {
+            followMe = false; updateFollowButton();
+            map.fitBounds(L.featureGroup(riders.map(r => r.marker)).getBounds().pad(0.25));
+        };
+        window.fitRoute = () => {
+            followMe = false; updateFollowButton();
+            map.fitBounds(routePolyline.getBounds().pad(0.15));
+        };
+        window.toggleDemoPlay = () => {
+            isDemoPlaying = !isDemoPlaying;
+            document.getElementById('sim-play-icon').className = isDemoPlaying ? "ph-fill ph-pause" : "ph-fill ph-play";
+            document.getElementById('sim-play-text').textContent = isDemoPlaying ? "กำลังจำลอง" : "หยุดชั่วคราว";
+        };
+        window.toggleBottomSheet = () => {
+            const panel = document.getElementById('riders-panel');
+            isExpanded = !isExpanded;
+            panel.classList.toggle('h-[204px]', !isExpanded);
+            panel.classList.toggle('h-[62vh]', isExpanded);
+        };
+        window.sendQuickAlert = (title, message, iconName, color) => {
+            const sender = riders[0].name;
+            showAlertBanner(sender, message, iconName, color);
+            if (db && currentUser) {
+                addDoc(collection(db, 'artifacts', appId, 'public', 'data', `room_${currentTripCode}_alerts`), {
+                    sender, message, icon: iconName, color, ts: Date.now()
+                }).catch(() => {});
+            }
+        };
+        window.dismissAlert = () => document.getElementById('alert-banner').classList.add('hidden');
+        window.openLobbyModal = () => document.getElementById('lobby-modal').classList.remove('hidden');
+        window.closeLobbyModal = () => document.getElementById('lobby-modal').classList.add('hidden');
+        window.openAddWaypointModal = () => document.getElementById('wp-modal').classList.remove('hidden');
+        window.closeAddWaypointModal = () => document.getElementById('wp-modal').classList.add('hidden');
+        window.openIOSModal = () => document.getElementById('ios-modal').classList.remove('hidden');
+        window.closeIOSModal = () => document.getElementById('ios-modal').classList.add('hidden');
+        window.selectColor = (hex) => {
+            myColor = hex;
+            document.querySelectorAll('.color-dot').forEach(el => {
+                el.classList.toggle('ring-2', el.dataset.color === hex);
+                el.classList.toggle('ring-white', el.dataset.color === hex);
+            });
+        };
+        window.generateTripCode = () => {
+            const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+            const code = letters[Math.floor(Math.random() * letters.length)] + letters[Math.floor(Math.random() * letters.length)] + letters[Math.floor(Math.random() * letters.length)] + '-' + Math.floor(100 + Math.random() * 900);
+            document.getElementById('input-trip-code').value = code;
+        };
+        window.switchRoute = (key) => {
+            currentRouteKey = key;
+            drawRoute(key);
+            window.fitRoute();
+        };
+        window.saveProfileAndRoom = () => {
+            const name = document.getElementById('input-my-name').value.trim() || 'ฉัน';
+            const code = document.getElementById('input-trip-code').value.trim().toUpperCase() || 'SAT-889';
+            myVehicle = document.getElementById('input-my-vehicle').value;
+            currentTripCode = code;
+            riders[0].name = name;
+            riders[0].initials = name[0];
+            riders[0].vehicle = myVehicle;
+            riders[0].color = myColor;
+            riders[0].marker.setIcon(createRiderIcon(riders[0]));
+            document.getElementById('trip-code-display').textContent = code;
+            window.closeLobbyModal();
+            renderRidersList();
+            window.showToast(`เข้าสู่ห้อง ${code} เรียบร้อยแล้ว`);
+            subscribeToRoom(code);
+        };
+        window.confirmAddWaypoint = () => {
+            const name = document.getElementById('input-wp-name').value.trim();
+            const type = document.getElementById('input-wp-type').value;
+            if (!name) return window.showToast("กรุณากรอกชื่อจุดแวะพัก");
+            const c = map.getCenter();
+            addWaypointMarker({ name, lat: c.lat, lng: c.lng, type });
+            document.getElementById('input-wp-name').value = '';
+            window.closeAddWaypointModal();
+            window.showToast(`ปักหมุด "${name}" บนแผนที่แล้ว`);
+        };
+        window.copyTripCode = () => {
+            const temp = document.createElement('textarea');
+            temp.value = currentTripCode;
+            document.body.appendChild(temp);
+            temp.select();
+            document.execCommand('copy');
+            document.body.removeChild(temp);
+            window.showToast(`คัดลอกรหัสห้อง ${currentTripCode} แล้ว`);
+        };
+        let toastTimer = null;
+        window.showToast = (text) => {
+            const t = document.getElementById('toast');
+            t.textContent = text;
+            t.classList.remove('hidden');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => t.classList.add('hidden'), 2600);
+        };
+
+        window.onload = function () {
+            initMap();
+            initFirebase();
+            setInterval(simulationTick, 1000);
+        };
+    </script>
+</body>
+</html>
